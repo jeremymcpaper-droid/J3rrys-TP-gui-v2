@@ -1,0 +1,241 @@
+local Players = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local player = Players.LocalPlayer
+local mouse = player:GetMouse()
+
+local screenGui = Instance.new("ScreenGui")
+screenGui.Name = "SpawnGui"
+screenGui.ResetOnSpawn = false
+screenGui.Parent = player:WaitForChild("PlayerGui")
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.new(0, 220, 0, 130)
+frame.Position = UDim2.new(0.5, -110, 0.5, -65)
+frame.BackgroundColor3 = Color3.fromRGB(28, 28, 28)
+frame.AnchorPoint = Vector2.new(0.5, 0.5)
+frame.Parent = screenGui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 10)
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 28)
+title.Position = UDim2.new(0, 0, 0, 0)
+title.BackgroundTransparency = 1
+title.Text = "J3rrys TP GUI"
+title.TextColor3 = Color3.fromRGB(255,255,255)
+title.Font = Enum.Font.SourceSansBold
+title.TextSize = 16
+title.Parent = frame
+
+local setBtn = Instance.new("TextButton")
+setBtn.Size = UDim2.new(1, -20, 0, 40)
+setBtn.Position = UDim2.new(0, 10, 0, 34)
+setBtn.Text = "Set Spawn"
+setBtn.Parent = frame
+setBtn.Font = Enum.Font.SourceSans
+setBtn.TextSize = 16
+setBtn.TextColor3 = Color3.fromRGB(255,255,255)
+setBtn.BackgroundColor3 = Color3.fromRGB(50,150,50)
+Instance.new("UICorner", setBtn).CornerRadius = UDim.new(0,6)
+
+local tpBtn = Instance.new("TextButton")
+tpBtn.Size = UDim2.new(1, -20, 0, 40)
+tpBtn.Position = UDim2.new(0, 10, 0, 80)
+tpBtn.Text = "TP to Spawn"
+tpBtn.Parent = frame
+tpBtn.Font = Enum.Font.SourceSans
+tpBtn.TextSize = 16
+tpBtn.TextColor3 = Color3.fromRGB(255,255,255)
+tpBtn.BackgroundColor3 = Color3.fromRGB(60,90,200)
+Instance.new("UICorner", tpBtn).CornerRadius = UDim.new(0,6)
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -20, 0, 16)
+status.Position = UDim2.new(0, 10, 1, -20)
+status.BackgroundTransparency = 1
+status.Text = ""
+status.TextColor3 = Color3.fromRGB(200,200,200)
+status.Font = Enum.Font.SourceSans
+status.TextSize = 12
+status.TextXAlignment = Enum.TextXAlignment.Left
+status.Parent = frame
+
+local spawnPos = nil
+local spawnGroundY = nil
+local lastClickTime = 0
+local spamCount = 0
+local hovering = false
+local hoverTask = nil
+
+local function setStatus(text, dur)
+	status.Text = text or ""
+	if dur and dur > 0 then
+		task.delay(dur, function()
+			if status.Text == text then
+				status.Text = ""
+			end
+		end)
+	end
+end
+
+local function findGround(position, ignoreDescendant)
+	local origin = position + Vector3.new(0, 10, 0)
+	local direction = Vector3.new(0, -100, 0)
+	local raycastParams = RaycastParams.new()
+	if ignoreDescendant then
+		raycastParams.FilterDescendantsInstances = {ignoreDescendant}
+		raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
+	end
+	raycastParams.IgnoreWater = true
+	local res = workspace:Raycast(origin, direction, raycastParams)
+	if res and res.Position then
+		return res.Position, res.Instance
+	else
+		return nil, nil
+	end
+end
+
+setBtn.MouseButton1Click:Connect(function()
+	local char = player.Character or player.CharacterAdded:Wait()
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then
+		setStatus("Char nicht ready", 1.5)
+		return
+	end
+
+	local pos = root.Position
+	local groundPos = findGround(pos, char)
+	if groundPos then
+		spawnPos = groundPos
+		spawnGroundY = groundPos.Y
+	else
+		spawnPos = pos
+		spawnGroundY = spawnPos.Y
+	end
+
+	setStatus("Spawn gesetzt", 1.5)
+end)
+
+local function smoothTeleportTo(pos, intensity)
+	intensity = intensity or 1
+	local char = player.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	local hoverHeight = math.clamp(2 * intensity, 0.8, 6)
+	local maxOffset = 0.1 * intensity
+	local wobble = Vector3.new((math.random()-0.5)*2*maxOffset, 0, (math.random()-0.5)*2*maxOffset)
+	local targetCFrame = CFrame.new(pos + Vector3.new(wobble.X, hoverHeight, wobble.Z))
+
+	local t1 = TweenInfo.new(0.12 / intensity, Enum.EasingStyle.Sine, Enum.EasingDirection.Out)
+	local tween1 = TweenService:Create(root, t1, {CFrame = targetCFrame})
+	tween1:Play()
+	tween1.Completed:Wait()
+
+	local finalCFrame = CFrame.new(pos + Vector3.new(0, -0.4, 0))
+	local t2 = TweenInfo.new(0.12 / intensity, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+	local tween2 = TweenService:Create(root, t2, {CFrame = finalCFrame})
+	tween2:Play()
+	tween2.Completed:Wait()
+end
+
+local function toggleHoverAtSpawn()
+	if not spawnPos then return end
+	if hovering then
+		hovering = false
+		if hoverTask then
+			hoverTask:Cancel()
+			hoverTask = nil
+		end
+		return
+	end
+
+	hovering = true
+	local char = player.Character
+	if not char then return end
+	local root = char:FindFirstChild("HumanoidRootPart")
+	if not root then return end
+
+	local hoverHeight = 2
+	local radius = 2
+
+	hoverTask = task.spawn(function()
+		while hovering do
+			local targetPos = spawnPos + Vector3.new(
+				(math.random()-0.5)*2*radius,
+				hoverHeight,
+				(math.random()-0.5)*2*radius
+			)
+			local tweenInfo = TweenInfo.new(0.4, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+			local tween = TweenService:Create(root, tweenInfo, {CFrame = CFrame.new(targetPos)})
+			tween:Play()
+			tween.Completed:Wait()
+			task.wait(0.1 + math.random()*0.1)
+		end
+		root.CFrame = CFrame.new(spawnPos + Vector3.new(0, hoverHeight, 0))
+	end)
+end
+
+tpBtn.MouseButton1Click:Connect(function()
+	if not spawnPos then
+		setStatus("Kein Spawn gesetzt!", 1.2)
+		return
+	end
+
+	local now = tick()
+	if now - lastClickTime <= 0.45 then
+		spamCount = math.min(spamCount + 1, 6)
+	else
+		spamCount = 1
+	end
+	lastClickTime = now
+	local intensity = 1 + (spamCount - 1) * 0.6
+	local steps = math.clamp(2 + spamCount, 3, 8)
+
+	for i = 1, steps do
+		smoothTeleportTo(spawnPos, intensity)
+	end
+
+	toggleHoverAtSpawn()
+
+	task.delay(0.7, function()
+		spamCount = math.max(spamCount - 1, 0)
+	end)
+end)
+
+-- Draggable für Maus & Touch
+local dragging = false
+local dragInput, dragStart, startPos
+
+local function updateInput(input)
+	local delta = input.Position - dragStart
+	frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + delta.X, startPos.Y.Scale, startPos.Y.Offset + delta.Y)
+end
+
+frame.InputBegan:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+		dragging = true
+		dragStart = input.Position
+		startPos = frame.Position
+		dragInput = input
+		input.Changed:Connect(function()
+			if input.UserInputState == Enum.UserInputState.End then
+				dragging = false
+			end
+		end)
+	end
+end)
+
+frame.InputChanged:Connect(function(input)
+	if input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch then
+		dragInput = input
+	end
+end)
+
+UserInputService.InputChanged:Connect(function(input)
+	if input == dragInput and dragging then
+		updateInput(input)
+	end
+end)
